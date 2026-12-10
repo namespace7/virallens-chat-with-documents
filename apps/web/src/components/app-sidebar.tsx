@@ -1,10 +1,16 @@
-const documents = [
-  { name: "Annual Report 2025.pdf", size: "2.4 MB", type: "PDF" },
-  { name: "Product Guide.pdf", size: "1.2 MB", type: "PDF" },
-  { name: "Refund Policy.pdf", size: "840 KB", type: "PDF" },
-];
+import type { Document } from "@/lib/mock-documents";
 
-export default function AppSidebar() {
+type AppSidebarProps = {
+  documents: Document[];
+  selectedDocumentId: string | null;
+  onSelectDocument: (documentId: string) => void;
+};
+
+export default function AppSidebar({
+  documents,
+  selectedDocumentId,
+  onSelectDocument,
+}: AppSidebarProps) {
   return (
     <aside className="flex h-full w-72 shrink-0 flex-col border-r border-zinc-200 bg-white">
       <div className="flex h-16 items-center gap-3 border-b border-zinc-200 px-6">
@@ -34,22 +40,35 @@ export default function AppSidebar() {
         </div>
 
         <div className="space-y-1">
-          {documents.map((document) => (
-            <div
-              key={document.name}
-              className="flex items-center gap-3 rounded-lg px-3 py-3 hover:bg-zinc-50"
-            >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-red-50 text-xs font-semibold text-red-600">
-                {document.type}
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-zinc-800">
-                  {document.name}
-                </p>
-                <p className="text-xs text-zinc-400">{document.size}</p>
-              </div>
-            </div>
-          ))}
+          {documents.map((document) => {
+            const isSelected = document.id === selectedDocumentId;
+
+            return (
+              <button
+                key={document.id}
+                type="button"
+                onClick={() => onSelectDocument(document.id)}
+                className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left transition ${
+                  isSelected ? "bg-indigo-50" : "hover:bg-zinc-50"
+                }`}
+              >
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-red-50 text-xs font-semibold text-red-600">
+                  {document.type}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-zinc-800">
+                    {document.name}
+                  </p>
+                  <p className="text-xs text-zinc-400">{document.size}</p>
+                </div>
+
+                {isSelected && (
+                  <span className="h-2 w-2 rounded-full bg-indigo-600" />
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
