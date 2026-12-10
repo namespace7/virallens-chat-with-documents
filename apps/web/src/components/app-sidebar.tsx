@@ -1,0 +1,69 @@
+const documents = [
+  { name: "Annual Report 2025.pdf", size: "2.4 MB", type: "PDF" },
+  { name: "Product Guide.pdf", size: "1.2 MB", type: "PDF" },
+  { name: "Refund Policy.pdf", size: "840 KB", type: "PDF" },
+];
+
+export default function AppSidebar() {
+  return (
+    <aside className="flex h-full w-72 shrink-0 flex-col border-r border-zinc-200 bg-white">
+      <div className="flex h-16 items-center gap-3 border-b border-zinc-200 px-6">
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 font-bold text-white">
+          V
+        </div>
+        <span className="text-lg font-semibold tracking-tight text-zinc-900">
+          ViralLens
+        </span>
+      </div>
+
+      <div className="p-5">
+        <button
+          className="w-full rounded-lg bg-indigo-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-700"
+          type="button"
+        >
+          + Upload documents
+        </button>
+      </div>
+
+      <div className="px-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            Your documents
+          </h2>
+          <span className="text-xs text-zinc-400">{documents.length}</span>
+        </div>
+
+        <div className="space-y-1">
+          {documents.map((document) => (
+            <div
+              key={document.name}
+              className="flex items-center gap-3 rounded-lg px-3 py-3 hover:bg-zinc-50"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-red-50 text-xs font-semibold text-red-600">
+                {document.type}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-zinc-800">
+                  {document.name}
+                </p>
+                <p className="text-xs text-zinc-400">{document.size}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-auto border-t border-zinc-200 p-5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-100 text-sm font-semibold text-indigo-700">
+            Y
+          </div>
+          <div>
+            <p className="text-sm font-medium text-zinc-800">Your workspace</p>
+            <p className="text-xs text-zinc-400">Personal account</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}
