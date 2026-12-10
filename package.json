@@ -1,0 +1,13 @@
+{
+  "name": "virallens",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@11.24.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter './apps/*' dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test"
+  },
+  "author": "Yashwant Kumar",
+  "license": "ISC"
+}
