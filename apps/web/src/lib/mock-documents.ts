@@ -3,6 +3,7 @@ export type Document = {
   name: string;
   size: string;
   type: string;
+  status?: "awaiting-upload";
 };
 
 export const mockDocuments: Document[] = [

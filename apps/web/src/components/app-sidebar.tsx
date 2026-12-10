@@ -3,13 +3,17 @@ import type { Document } from "@/lib/mock-documents";
 type AppSidebarProps = {
   documents: Document[];
   selectedDocumentId: string | null;
+  uploadError: string | null;
   onSelectDocument: (documentId: string) => void;
+  onFilesSelected: (files: File[]) => void;
 };
 
 export default function AppSidebar({
   documents,
   selectedDocumentId,
+  uploadError,
   onSelectDocument,
+  onFilesSelected,
 }: AppSidebarProps) {
   return (
     <aside className="flex h-full w-72 shrink-0 flex-col border-r border-zinc-200 bg-white">
@@ -23,12 +27,40 @@ export default function AppSidebar({
       </div>
 
       <div className="p-5">
-        <button
-          className="w-full rounded-lg bg-indigo-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-700"
-          type="button"
+        <label
+          htmlFor="document-upload"
+          className="flex w-full cursor-pointer items-center justify-center rounded-lg bg-indigo-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-700"
         >
           + Upload documents
-        </button>
+        </label>
+
+        <input
+          id="document-upload"
+          type="file"
+          accept=".pdf,application/pdf"
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            const files = Array.from(event.currentTarget.files ?? []);
+            onFilesSelected(files);
+
+            // Allows selecting the same file again.
+            event.currentTarget.value = "";
+          }}
+        />
+
+        <p className="mt-2 text-xs text-zinc-400">
+          PDF files only. Maximum 10 MB per file.
+        </p>
+
+        {uploadError && (
+          <p
+            role="alert"
+            className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-700"
+          >
+            {uploadError}
+          </p>
+        )}
       </div>
 
       <div className="px-5">
@@ -60,7 +92,12 @@ export default function AppSidebar({
                   <p className="truncate text-sm font-medium text-zinc-800">
                     {document.name}
                   </p>
-                  <p className="text-xs text-zinc-400">{document.size}</p>
+
+                  <p className="text-xs text-zinc-400">
+                    {document.size}
+                    {document.status === "awaiting-upload" &&
+                      " · Awaiting upload"}
+                  </p>
                 </div>
 
                 {isSelected && (
