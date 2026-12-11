@@ -12,3 +12,5 @@ coverage/
 *.log
 
 uploads/
+# Generated Prisma client
+apps/api/src/generated/

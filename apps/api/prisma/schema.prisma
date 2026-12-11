@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique
+  passwordHash String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  documents    Document[]
+  sessions     Session[]
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Document {
+  id               String           @id @default(uuid()) @db.Uuid
+  userId           String           @db.Uuid
+  name             String
+  currentVersionId String?          @unique @db.Uuid
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  versions       DocumentVersion[]
+  currentVersion DocumentVersion? @relation("CurrentDocumentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+model DocumentVersion {
+  id            String        @id @default(uuid()) @db.Uuid
+  documentId    String        @db.Uuid
+  versionNumber Int
+  storageKey    String        @unique
+  mimeType      String
+  sizeBytes     BigInt
+  status        VersionStatus @default(UPLOADED)
+  createdAt     DateTime      @default(now())
+
+  document   Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  currentFor Document?       @relation("CurrentDocumentVersion")
+  chunks     DocumentChunk[]
+
+  @@unique([documentId, versionNumber])
+  @@index([documentId, status])
+}
+
+model DocumentChunk {
+  id           String          @id @default(uuid()) @db.Uuid
+  versionId    String          @db.Uuid
+  chunkIndex   Int
+  pageStart    Int
+  pageEnd      Int
+  content      String
+  embedding    Json?
+  createdAt    DateTime        @default(now())
+
+  version DocumentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@unique([versionId, chunkIndex])
+  @@index([versionId, pageStart])
+}
+
+enum VersionStatus {
+  UPLOADED
+  PROCESSING
+  READY
+  FAILED
+  ARCHIVED
+}
