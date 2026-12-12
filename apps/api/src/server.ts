@@ -6,7 +6,14 @@ import multer from "multer";
 import { z } from "zod";
 import { prisma } from "./db";
 import { generateEmbedding, generateGroundedAnswer } from "./ai";
-import { normalizeEvidenceText, rankChunks, type RetrievedChunk } from "./retrieval";
+import {
+  asEmbedding,
+  isOverviewQuestion,
+  normalizeEvidenceText,
+  rankChunks,
+  selectOverviewChunks,
+  type RetrievedChunk,
+} from "./retrieval";
 import {
   getAuthUser,
   login,
@@ -54,6 +61,12 @@ const configuredRetrievalScore = Number(process.env.RETRIEVAL_MIN_SCORE ?? "0.25
 const RETRIEVAL_MIN_SCORE = Number.isFinite(configuredRetrievalScore)
   ? Math.min(1, Math.max(-1, configuredRetrievalScore))
   : 0.25;
+
+function logChatDiagnostic(details: Record<string, unknown>): void {
+  if (process.env.NODE_ENV !== "production") {
+    console.info("[chat-diagnostic]", JSON.stringify(details));
+  }
+}
 
 app.get("/health", async (_request, response, next) => {
   try {
@@ -268,6 +281,11 @@ app.get("/documents", requireAuth, async (request, response, next) => {
         currentVersion: {
           select: { id: true, versionNumber: true, sizeBytes: true, status: true },
         },
+        versions: {
+          orderBy: { versionNumber: "desc" },
+          take: 1,
+          select: { id: true, versionNumber: true, sizeBytes: true, status: true },
+        },
       },
     });
 
@@ -281,6 +299,12 @@ app.get("/documents", requireAuth, async (request, response, next) => {
           ? {
               ...document.currentVersion,
               sizeBytes: document.currentVersion.sizeBytes.toString(),
+            }
+          : null,
+        latestVersion: document.versions[0]
+          ? {
+              ...document.versions[0],
+              sizeBytes: document.versions[0].sizeBytes.toString(),
             }
           : null,
       })),
@@ -303,6 +327,11 @@ function validateCitations(
   retrieved: RetrievedChunk[],
 ): { page: number; excerpt: string }[] | null {
   if (answer.abstained) {
+    logChatDiagnostic({
+      generatedAbstained: true,
+      generatedCitationCount: answer.citations.length,
+      citationValidationReason: "model_abstained",
+    });
     return [];
   }
 
@@ -311,19 +340,46 @@ function validateCitations(
   for (const citation of answer.citations) {
     const source = sources.get(citation.chunkId);
     const excerpt = normalizeEvidenceText(citation.excerpt);
-    if (
-      !source ||
-      citation.page < source.pageStart ||
-      citation.page > source.pageEnd ||
-      !excerpt ||
-      !normalizeEvidenceText(source.content).includes(excerpt)
-    ) {
+    if (!source) {
+      logChatDiagnostic({
+        generatedAbstained: false,
+        generatedCitationCount: answer.citations.length,
+        citationValidationReason: "unknown_retrieved_chunk",
+        citationIndex: citations.length,
+      });
+      return null;
+    }
+    if (citation.page < source.pageStart || citation.page > source.pageEnd) {
+      logChatDiagnostic({
+        generatedAbstained: false,
+        generatedCitationCount: answer.citations.length,
+        citationValidationReason: "page_out_of_range",
+        citationIndex: citations.length,
+      });
+      return null;
+    }
+    if (!excerpt || !normalizeEvidenceText(source.content).includes(excerpt)) {
+      logChatDiagnostic({
+        generatedAbstained: false,
+        generatedCitationCount: answer.citations.length,
+        citationValidationReason: "excerpt_not_in_retrieved_chunk",
+        citationIndex: citations.length,
+        excerptLength: excerpt.length,
+      });
       return null;
     }
     citations.push({ page: citation.page, excerpt });
   }
 
-  return citations.length > 0 ? citations : null;
+  if (citations.length === 0) {
+    logChatDiagnostic({
+      generatedAbstained: false,
+      generatedCitationCount: answer.citations.length,
+      citationValidationReason: "no_citations",
+    });
+    return null;
+  }
+  return citations;
 }
 
 app.post("/documents/:documentId/chat", requireAuth, async (request, response, next) => {
@@ -347,6 +403,7 @@ app.post("/documents/:documentId/chat", requireAuth, async (request, response, n
             chunks: {
               select: {
                 id: true,
+                chunkIndex: true,
                 pageStart: true,
                 pageEnd: true,
                 content: true,
@@ -364,26 +421,64 @@ app.post("/documents/:documentId/chat", requireAuth, async (request, response, n
     }
 
     const currentVersion = document.currentVersion;
-    if (!currentVersion || currentVersion.status !== "READY") {
+    if (
+      !currentVersion ||
+      currentVersion.documentId !== document.id ||
+      currentVersion.status !== "READY"
+    ) {
       response.status(200).json(abstainedResponse("This document is not ready for questions yet."));
       return;
     }
 
     const questionEmbedding = await generateEmbedding(parsedQuestion.data.question);
-    const retrieved = rankChunks(
-      currentVersion.chunks,
-      questionEmbedding,
-      RETRIEVAL_TOP_K,
-    );
-    if (retrieved.length === 0 || retrieved[0].score < RETRIEVAL_MIN_SCORE) {
+    const validEmbeddings = currentVersion.chunks
+      .map((chunk) => asEmbedding(chunk.embedding))
+      .filter((embedding): embedding is number[] => embedding !== null);
+    const storedDimensions = [...new Set(validEmbeddings.map((embedding) => embedding.length))];
+    const ranked = rankChunks(currentVersion.chunks, questionEmbedding, RETRIEVAL_TOP_K);
+    const overviewQuestion = isOverviewQuestion(parsedQuestion.data.question);
+    const passesSimilarityThreshold = ranked.length > 0 && ranked[0].score >= RETRIEVAL_MIN_SCORE;
+    const retrieved = passesSimilarityThreshold
+      ? ranked
+      : overviewQuestion
+        ? selectOverviewChunks(currentVersion.chunks, questionEmbedding, RETRIEVAL_TOP_K)
+        : [];
+
+    const diagnosticBase = {
+      documentId: document.id,
+      activeVersionId: currentVersion.id,
+      chunkCount: currentVersion.chunks.length,
+      validEmbeddingCount: validEmbeddings.length,
+      storedEmbeddingDimensions: storedDimensions,
+      queryEmbeddingDimensions: questionEmbedding.length,
+      retrievedChunkCount: retrieved.length,
+      similarityScores: retrieved.map((chunk) => Number(chunk.score.toFixed(6))),
+      retrievalThreshold: RETRIEVAL_MIN_SCORE,
+      overviewQuestion,
+    };
+
+    if (retrieved.length === 0) {
+      logChatDiagnostic({ ...diagnosticBase, llmCalled: false, citationValidationPassed: false });
       response.status(200).json(
         abstainedResponse("I could not find enough relevant evidence in this document to answer that."),
       );
       return;
     }
 
-    const generated = await generateGroundedAnswer(parsedQuestion.data.question, retrieved);
+    logChatDiagnostic({ ...diagnosticBase, llmCalled: true, citationValidationPassed: null });
+    let generated: Awaited<ReturnType<typeof generateGroundedAnswer>>;
+    try {
+      generated = await generateGroundedAnswer(parsedQuestion.data.question, retrieved);
+    } catch (error) {
+      logChatDiagnostic({ ...diagnosticBase, llmCalled: true, citationValidationPassed: false });
+      throw error;
+    }
     const citations = validateCitations(generated, retrieved);
+    logChatDiagnostic({
+      ...diagnosticBase,
+      llmCalled: true,
+      citationValidationPassed: citations !== null,
+    });
     if (citations === null) {
       response.status(200).json(
         abstainedResponse("I could not produce a supported answer from the document evidence."),
@@ -418,8 +513,11 @@ app.delete("/documents/:documentId", requireAuth, async (request, response, next
       return;
     }
 
-    await prisma.document.delete({ where: { id: document.id } });
+    // Remove files first. If storage cleanup fails, retain the database record
+    // so the operation can be retried instead of leaving an orphaned file.
     await Promise.all(document.versions.map((version) => deleteStoredFile(version.storageKey)));
+    // Cascades remove all versions, chunks, and embeddings after file cleanup.
+    await prisma.document.delete({ where: { id: document.id } });
     response.status(204).send();
   } catch (error) {
     next(error);
@@ -435,7 +533,7 @@ const errorHandler: ErrorRequestHandler = (error, _request, response, _next) => 
     response.status(404).json({ error: "Document not found" });
     return;
   }
-  console.error("request failed", error instanceof Error ? error.message : "unknown error");
+  console.error("request failed", error instanceof Error ? error.name : "unknown error");
   response.status(500).json({ error: "Internal server error" });
 };
 

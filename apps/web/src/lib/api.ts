@@ -20,12 +20,15 @@ export type Document = {
   name: string;
   createdAt: string;
   updatedAt: string;
-  currentVersion: {
-    id: string;
-    versionNumber: number;
-    sizeBytes: string;
-    status: VersionStatus;
-  } | null;
+  currentVersion: DocumentVersion | null;
+  latestVersion: DocumentVersion | null;
+};
+
+type DocumentVersion = {
+  id: string;
+  versionNumber: number;
+  sizeBytes: string;
+  status: VersionStatus;
 };
 
 export type UploadResponse = {
@@ -126,6 +129,11 @@ export function uploadDocument(file: File): Promise<UploadResponse> {
     method: "POST",
     body: formData,
   });
+}
+
+
+export function deleteDocument(documentId: string): Promise<void> {
+  return request<void>(`/documents/${documentId}`, { method: "DELETE" });
 }
 
 export function chatWithDocument(

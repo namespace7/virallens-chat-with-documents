@@ -4,6 +4,11 @@ import { z } from "zod";
 const embeddingModel = () => process.env.OPENAI_EMBEDDING_MODEL || "text-embedding-3-small";
 const chatModel = () => process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini";
 
+function embeddingDimensions(): number {
+  const configured = Number(process.env.OPENAI_EMBEDDING_DIMENSIONS ?? "1536");
+  return Number.isInteger(configured) && configured > 0 ? configured : 1536;
+}
+
 const groundedAnswerSchema = z.object({
   answer: z.string().trim().min(1).max(5000),
   abstained: z.boolean(),
@@ -31,10 +36,10 @@ function getOpenAI(): OpenAI {
   });
 }
 
-function isValidEmbedding(value: unknown): value is number[] {
+function isValidEmbedding(value: unknown, expectedDimensions: number): value is number[] {
   return (
     Array.isArray(value) &&
-    value.length > 0 &&
+    value.length === expectedDimensions &&
     value.every((item) => typeof item === "number" && Number.isFinite(item))
   );
 }
@@ -45,6 +50,7 @@ export async function generateEmbeddings(inputs: string[]): Promise<number[][]> 
   }
 
   const client = getOpenAI();
+  const dimensions = embeddingDimensions();
   const embeddings: number[][] = new Array(inputs.length);
   const batchSize = 64;
 
@@ -53,18 +59,23 @@ export async function generateEmbeddings(inputs: string[]): Promise<number[][]> 
     const result = await client.embeddings.create({
       model: embeddingModel(),
       input: batch,
+      dimensions,
     });
 
     for (const item of result.data) {
       const index = start + item.index;
-      if (index < start || index >= start + batch.length || !isValidEmbedding(item.embedding)) {
+      if (
+        index < start ||
+        index >= start + batch.length ||
+        !isValidEmbedding(item.embedding, dimensions)
+      ) {
         throw new Error("Invalid embedding response");
       }
       embeddings[index] = item.embedding;
     }
   }
 
-  if (embeddings.some((embedding) => !isValidEmbedding(embedding))) {
+  if (embeddings.some((embedding) => !isValidEmbedding(embedding, dimensions))) {
     throw new Error("Incomplete embedding response");
   }
 
@@ -117,6 +128,8 @@ export async function generateGroundedAnswer(
           "Do not use outside knowledge and do not invent facts or citations.",
           "If the evidence does not directly support an answer, set abstained to true and explain that the evidence is insufficient.",
           "For a supported answer, set abstained to false and cite exact short excerpts from the evidence.",
+          "Each citation excerpt must be copied verbatim as one contiguous substring of its cited evidence chunk, including its original words and punctuation; never paraphrase, summarize, or use ellipses in an excerpt.",
+          "Keep each citation excerpt under 240 characters and provide only the excerpts needed to support the answer.",
           "Return only valid JSON with this shape: { answer: string, abstained: boolean, citations: [{ chunkId: string, page: number, excerpt: string }] }.",
         ].join("\n"),
       },

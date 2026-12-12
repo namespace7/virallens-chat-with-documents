@@ -9,6 +9,7 @@ import {
   getCurrentUser,
   getDocuments,
   logout,
+  deleteDocument,
   uploadDocument,
   type AuthUser,
   type Document,
@@ -28,6 +29,7 @@ export default function DocumentWorkspace() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [uploadingNames, setUploadingNames] = useState<string[]>([]);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const refreshDocuments = useCallback(async () => {
     const nextDocuments = await getDocuments();
@@ -75,6 +77,30 @@ export default function DocumentWorkspace() {
       await refreshDocuments();
     } catch {
       setWorkspaceError("Your account is ready, but documents could not be loaded.");
+    }
+  }
+
+  async function handleDeleteSelectedDocument() {
+    if (!selectedDocumentId || isDeleting) {
+      return;
+    }
+    if (!window.confirm("Delete this document and all of its processed data?")) {
+      return;
+    }
+
+    setIsDeleting(true);
+    setWorkspaceError(null);
+    try {
+      await deleteDocument(selectedDocumentId);
+      await refreshDocuments();
+    } catch (caughtError) {
+      const message =
+        caughtError instanceof ApiError
+          ? caughtError.message
+          : "The document could not be deleted. Please try again.";
+      setWorkspaceError(message);
+    } finally {
+      setIsDeleting(false);
     }
   }
 
@@ -187,6 +213,8 @@ export default function DocumentWorkspace() {
       <ChatPanel
         key={selectedDocumentId ?? "no-document"}
         selectedDocument={selectedDocument}
+        isDeleting={isDeleting}
+        onDeleteDocument={() => void handleDeleteSelectedDocument()}
       />
     </div>
   );

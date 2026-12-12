@@ -117,6 +117,9 @@ export async function processDocumentVersion(versionId: string): Promise<void> {
 
   try {
     const { chunks } = await extractPdfChunks(version.storageKey);
+    if (chunks.length === 0) {
+      throw new Error("PDF contains no extractable text");
+    }
     const embeddings = await generateEmbeddings(chunks.map((chunk) => chunk.content));
 
     await prisma.$transaction(async (transaction) => {

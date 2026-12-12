@@ -1,5 +1,6 @@
 export type ChunkForRetrieval = {
   id: string;
+  chunkIndex: number;
   pageStart: number;
   pageEnd: number;
   content: string;
@@ -66,4 +67,52 @@ export function rankChunks(
 
 export function normalizeEvidenceText(value: string): string {
   return value.replace(/\s+/g, " ").trim();
+}
+
+export function isOverviewQuestion(question: string): boolean {
+  const normalized = normalizeEvidenceText(question).toLowerCase();
+  return (
+    /\b(tell|describe|explain)\b.*\b(this|the)\b.*\b(doc|document|pdf|file)\b/.test(normalized) ||
+    /\b(give|provide)\b.*\b(summary|overview)\b/.test(normalized) ||
+    /\bwhat\s+(is|are)\s+(this|the)\s+(doc|document|pdf|file)\b/.test(normalized) ||
+    /\bwhat does\s+(this|the)\s+(doc|document|pdf|file)\b/.test(normalized)
+  );
+}
+
+/**
+ * Broad overview questions have little lexical/semantic query signal. For
+ * those questions only, select a small representative spread from the
+ * already embedded active version. The answer model still receives only
+ * document evidence and must cite or abstain; specific questions retain the
+ * normal similarity threshold.
+ */
+export function selectOverviewChunks(
+  chunks: ChunkForRetrieval[],
+  queryEmbedding: number[],
+  topK: number,
+): RetrievedChunk[] {
+  const ranked = rankChunks(chunks, queryEmbedding, chunks.length);
+  if (ranked.length <= topK) {
+    return ranked;
+  }
+
+  const byPosition = [...ranked].sort((left, right) => left.chunkIndex - right.chunkIndex);
+  const selected: RetrievedChunk[] = [];
+  const add = (chunk: RetrievedChunk | undefined) => {
+    if (chunk && !selected.some((item) => item.id === chunk.id)) {
+      selected.push(chunk);
+    }
+  };
+
+  add(byPosition[0]);
+  add(byPosition[Math.floor((byPosition.length - 1) / 2)]);
+  add(byPosition.at(-1));
+  for (const chunk of ranked) {
+    add(chunk);
+    if (selected.length >= topK) {
+      break;
+    }
+  }
+
+  return selected.slice(0, topK);
 }

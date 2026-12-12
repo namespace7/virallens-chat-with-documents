@@ -116,7 +116,10 @@ export default function AppSidebar({
           <div className="space-y-1">
             {documents.map((document) => {
               const isSelected = document.id === selectedDocumentId;
-              const status = document.currentVersion?.status ?? null;
+              const status =
+                document.latestVersion?.status ?? document.currentVersion?.status ?? null;
+              const displayVersion =
+                document.latestVersion ?? document.currentVersion;
 
               return (
                 <button
@@ -136,7 +139,7 @@ export default function AppSidebar({
                       {document.name}
                     </p>
                     <p className="text-xs text-zinc-400">
-                      {formatFileSize(document.currentVersion?.sizeBytes ?? null)}
+                      {formatFileSize(displayVersion?.sizeBytes ?? null)}
                       <span aria-hidden="true"> · </span>
                       {statusLabel(status)}
                     </p>

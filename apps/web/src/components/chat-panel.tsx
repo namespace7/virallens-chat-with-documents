@@ -5,6 +5,8 @@ import { ApiError, chatWithDocument, type Citation, type Document } from "@/lib/
 
 type ChatPanelProps = {
   selectedDocument: Document | null;
+  isDeleting: boolean;
+  onDeleteDocument: () => void;
 };
 
 type Message = {
@@ -16,7 +18,11 @@ type Message = {
   error?: boolean;
 };
 
-export default function ChatPanel({ selectedDocument }: ChatPanelProps) {
+export default function ChatPanel({
+  selectedDocument,
+  isDeleting,
+  onDeleteDocument,
+}: ChatPanelProps) {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [isSending, setIsSending] = useState(false);
@@ -87,15 +93,27 @@ export default function ChatPanel({ selectedDocument }: ChatPanelProps) {
           </p>
         </div>
 
-        <span
-          className={`rounded-full px-3 py-1 text-xs font-medium ${
-            isReady
-              ? "bg-emerald-50 text-emerald-700"
-              : "bg-amber-50 text-amber-700"
-          }`}
-        >
-          {isReady ? "Ready" : "Waiting"}
-        </span>
+        <div className="flex items-center gap-3">
+          {selectedDocument && (
+            <button
+              type="button"
+              onClick={onDeleteDocument}
+              disabled={isDeleting}
+              className="rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-500 transition hover:bg-red-50 hover:text-red-700 disabled:cursor-wait disabled:opacity-60"
+            >
+              {isDeleting ? "Deleting…" : "Delete"}
+            </button>
+          )}
+          <span
+            className={`rounded-full px-3 py-1 text-xs font-medium ${
+              isReady
+                ? "bg-emerald-50 text-emerald-700"
+                : "bg-amber-50 text-amber-700"
+            }`}
+          >
+            {isReady ? "Ready" : "Waiting"}
+          </span>
+        </div>
       </header>
 
       <section

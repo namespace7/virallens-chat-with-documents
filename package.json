@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "pnpm --parallel --filter './apps/*' dev",
     "build": "pnpm -r build",
-    "test": "pnpm -r test"
+    "test": "pnpm --filter @virallens/api test"
   },
   "author": "Yashwant Kumar",
   "license": "ISC"
